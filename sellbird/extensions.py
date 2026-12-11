@@ -12,6 +12,8 @@ An extension is a Python package that declares an entry point in the
         registry.add_router(router)                     # dashboard routes
         registry.add_tick_step("myext.sync", sync)      # runs every heartbeat cycle
         registry.add_cli_command("myext", configure)    # a `sellbird myext` subcommand
+        registry.add_page("myext", title="My list", place="outbound",
+                          api="/api/ext/myext/page")    # a dashboard view
 
 Extensions load once per process, on first use, in entry-point name order. A
 failing ``install`` stops Sellbird with the extension's name, rather than
@@ -38,6 +40,8 @@ logger = logging.getLogger(__name__)
 ENTRY_POINT_GROUP = "sellbird.extensions"
 _NAME = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 TICK_STEP_TIMEOUT_SECONDS = 120.0
+# The dashboard places whose views are tabs, so an extension's page can join them.
+PAGE_PLACES = ("outbound", "inbound", "people", "numbers")
 
 TickStep = Callable[["TickContext"], Awaitable[None]]
 ConfigureCommand = Callable[[argparse.ArgumentParser], Callable[[argparse.Namespace], Any]]
@@ -64,6 +68,7 @@ class Registry:
     agent_routes: list[tuple[str, str]] = field(default_factory=list)
     mcp_tools: dict[str, Any] = field(default_factory=dict)
     mailbox_connections: dict[str, Any] = field(default_factory=dict)
+    pages: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def add_router(self, router) -> None:
         """A FastAPI ``APIRouter`` served by the dashboard, behind its guard,
@@ -90,6 +95,22 @@ class Registry:
             raise ExtensionError(f"command {name!r} is already registered")
         self.cli_commands[name] = (help, configure)
 
+    def add_page(self, name: str, *, title: str, place: str, api: str) -> None:
+        """A view in one of the dashboard's places, shown as a tab next to
+        the built-in ones. ``api`` is a GET route the extension serves (with
+        ``add_router``) returning ``{"intro", "empty", "columns": [str],
+        "rows": [{"cells": [str], "link": "https://..."}]}``; the dashboard
+        shows it as a table and escapes every value."""
+        _check_name(name, "page")
+        if name in self.pages:
+            raise ExtensionError(f"page {name!r} is already registered")
+        if place not in PAGE_PLACES:
+            raise ExtensionError(f"page {name!r} place must be one of {', '.join(PAGE_PLACES)}")
+        if not isinstance(title, str) or not title.strip() or len(title) > 40:
+            raise ExtensionError(f"page {name!r} needs a short title")
+        if not isinstance(api, str) or not re.fullmatch(r"/api/[A-Za-z0-9/_.-]+", api) or ".." in api:
+            raise ExtensionError(f"page {name!r} api must be a path under /api/")
+        self.pages[name] = {"name": name, "title": title.strip(), "place": place, "api": api}
 
     def add_send_rule(self, name: str, rule) -> None:
         """An async ``rule(SendCheck)`` asked before each email, after the

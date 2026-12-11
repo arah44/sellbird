@@ -4735,6 +4735,12 @@ for _router in _extensions.registry().routers:
     app.include_router(_router)
 
 
+@app.get("/api/extension-pages")
+async def get_extension_pages():
+    """The views installed extensions add to the dashboard's places."""
+    return {"pages": list(_extensions.registry().pages.values())}
+
+
 def build_app(*, guard: Middleware | None = None, routers: Sequence[APIRouter] = ()) -> FastAPI:
     """A fresh app serving the module-level ``app``'s routes, middleware and
     exception handlers, for a server that runs Sellbird for someone else.
