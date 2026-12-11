@@ -231,3 +231,33 @@ def test_a_local_only_feature_is_a_409_on_a_hosted_home(tmp_path):
     built.state.home = Home.for_root(tmp_path, mode="hosted")
     response = TestClient(built).post("/api/ext/train")
     assert response.status_code == 409 and response.json()["error"] == "not_on_hosted"
+
+
+# ── dashboard pages ──
+
+def test_a_page_joins_a_place_with_a_route_under_api(registry):
+    registry.add_page("ext", title="My list", place="outbound", api="/api/ext/list")
+    assert registry.pages["ext"] == {"name": "ext", "title": "My list",
+                                     "place": "outbound", "api": "/api/ext/list"}
+    with pytest.raises(extensions.ExtensionError, match="already"):
+        registry.add_page("ext", title="Again", place="outbound", api="/api/ext/list")
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"title": "X", "place": "setup", "api": "/api/ext/x"},
+    {"title": "", "place": "outbound", "api": "/api/ext/x"},
+    {"title": "X", "place": "outbound", "api": "https://example.com/x"},
+    {"title": "X", "place": "outbound", "api": "/api/../token"},
+    {"title": "X", "place": "outbound", "api": "/static/x"},
+])
+def test_a_page_needs_a_known_place_a_title_and_an_api_path(registry, kwargs):
+    with pytest.raises(extensions.ExtensionError):
+        registry.add_page("ext", **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_lists_extension_pages(registry):
+    from sellbird.dashboard import get_extension_pages
+    assert await get_extension_pages() == {"pages": []}
+    registry.add_page("ext", title="My list", place="inbound", api="/api/ext/list")
+    assert (await get_extension_pages())["pages"][0]["place"] == "inbound"

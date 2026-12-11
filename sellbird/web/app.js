@@ -760,6 +760,7 @@ function loadCurrentTab() {
     case 'settings': loadSettings(); loadSendingModeCard(); break;
     case 'company': loadCompany(); break;
     case 'controls': loadSellbirdStatus(); loadLogs(); break;
+    default: if (own(_extPages, currentTab)) loadExtensionPage(currentTab);
   }
 }
 
@@ -5784,10 +5785,59 @@ async function listenForGoTo() {
   }
 }
 
+// ── Extension pages (sellbird.extensions add_page) ──
+
+const _extPages = {};   // screen id → {title, api}
+
+// Each page joins its place as one more tab, with its own section.
+async function addExtensionPages() {
+  const data = await api('/api/extension-pages');
+  const inner = document.getElementById('inner');
+  for (const p of (data && data.pages) || []) {
+    const id = 'ext-' + String(p.name || '').replace(/[^a-z0-9_-]/g, '');
+    if (id === 'ext-' || own(SCREENS, id)) continue;
+    _extPages[id] = {title: String(p.title || ''), api: String(p.api || '')};
+    SCREENS[id] = {place: p.place, pill: _extPages[id].title};
+    const sec = document.createElement('div');
+    sec.id = id;
+    sec.className = 'section';
+    sec.innerHTML = '<div class="section-head"><div><h1 tabindex="-1">' + escHtml(_extPages[id].title) +
+      '</h1><p id="' + id + '-intro"></p></div></div><div id="' + id + '-body"></div>';
+    inner.appendChild(sec);
+  }
+}
+
+async function loadExtensionPage(id) {
+  const page = _extPages[id];
+  const body = document.getElementById(id + '-body');
+  const data = await api(page.api);
+  if (!data) { body.innerHTML = offlineState(); return; }
+  document.getElementById(id + '-intro').textContent = data.intro || '';
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  if (!rows.length) {
+    body.innerHTML = emptyState(icon('sparkle'), 'Nothing here yet', escHtml(data.empty || ''));
+    return;
+  }
+  const cols = Array.isArray(data.columns) ? data.columns : [];
+  body.innerHTML = '<div class="table-card"><table><thead><tr>' +
+    cols.map(c => '<th>' + escHtml(c) + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+    rows.map(r => {
+      const link = safeHref(r.link);
+      return '<tr>' + (Array.isArray(r.cells) ? r.cells : []).map((c, i) =>
+        '<td' + (i ? ' class="muted"' : '') + '>' + escHtml(c) + '</td>').join('') +
+        '<td>' + (link ? '<a href="' + link + '" target="_blank" rel="noopener noreferrer">Open</a>' : '') +
+        '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
 // ── Init & live refresh ──
 
 document.body.classList.add('first-load');
-showTab(fromHash(), {fromHash: true, focus: false, initial: true});
+// Extension pages first, so a link straight to one opens it.
+(async () => {
+  await addExtensionPages();
+  showTab(fromHash(), {fromHash: true, focus: false, initial: true});
+})();
 setTimeout(() => document.body.classList.remove('first-load'), 700);
 loadSellbirdStatus();
 loadAgentReport();
